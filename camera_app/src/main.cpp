@@ -274,6 +274,23 @@ static int handle_siyi_request(void *opaque, const uint8_t *raw, size_t length)
 
 #endif
 
+#if APCAM_TARGET == APCAM_TARGET_C13
+// Holds this pid once both streams have delivered frames; gates update promotion.
+static const char *streams_path(void)
+{
+    static char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s.streams", ready_path());
+    return path;
+}
+static bool write_streams_ready(void)
+{
+    char text[24];
+    const int length = snprintf(text, sizeof(text), "%ld\n", (long)getpid());
+    APC_FileDescriptor fd(open(streams_path(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
+    return fd.get() >= 0 && write(fd.get(), text, (size_t)length) == length;
+}
+#endif
+
 static int write_ready(const struct ca_backend *backend, unsigned port,
                        unsigned mavlink_tcp_port, unsigned mavlink_udp_port,
                        enum ca_uart_protocol uart_protocol, unsigned manual_port)
@@ -414,6 +431,9 @@ int APC_CameraApp::run(int argc, char **argv)
     _started = true;
     install_signal_handlers();
     (void)unlink(ready_path());
+#if APCAM_TARGET == APCAM_TARGET_C13
+    (void)unlink(streams_path());
+#endif
 
 
 #if APCAM_HAVE_SIYI
@@ -616,7 +636,13 @@ int APC_CameraApp::run(int argc, char **argv)
            (long)getpid());
 
     unsigned loops = 0;
+#if APCAM_TARGET == APCAM_TARGET_C13
+    bool streams_ready = false;
+#endif
     while (!stop_requested) {
+#if APCAM_TARGET == APCAM_TARGET_C13
+        if (!streams_ready && ca_media_ready(_media)) streams_ready = write_streams_ready();
+#endif
 #ifdef CAMERA_APP_ZT30_RAM
         if(ca_zt30::ram_media_finished())return ca_zt30::ram_media_result();
 #endif
@@ -718,6 +744,9 @@ APC_CameraApp::~APC_CameraApp()
 {
     if (!_started) { return; }
     (void)unlink(ready_path());
+#if APCAM_TARGET == APCAM_TARGET_C13
+    (void)unlink(streams_path());
+#endif
     _network_capture.close();
     ca_manual_control_close(&_manual);
     ca_mavlink_server_close(_mavlink_server);

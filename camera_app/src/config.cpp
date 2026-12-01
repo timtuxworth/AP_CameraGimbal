@@ -108,8 +108,8 @@ void ca_config_defaults(struct ca_config *config)
     strcpy(config->support.video1_name, "video1");
     strcpy(config->support.video2_name, "video2");
     strcpy(config->support.video3_name, "Raw Thermal (16-bit)");
-    strcpy(config->support.network_interface, "eth0");
-    strcpy(config->network.interface, "eth0");
+    strcpy(config->support.network_interface, APCAM_DEFAULT_NETWORK_INTERFACE);
+    strcpy(config->network.interface, APCAM_DEFAULT_NETWORK_INTERFACE);
 #ifdef CAMERA_APP_ZT30_DEV
     config->thermal_hfov_cd = (unsigned)(APCAM_LENS3_FOV_H*100+.5f);
     // Omitted keys use implemented native defaults. Explicit legacy values
