@@ -2493,6 +2493,12 @@ static int apply_runtime_config(struct ca_mavlink_server *server, const struct c
         record = next->autorecord == CA_AUTORECORD_ENABLED ||
             (next->autorecord == CA_AUTORECORD_WHILE_ARMED &&
              server->have_vehicle_armed && server->vehicle_armed);
+#if APCAM_TARGET == APCAM_TARGET_C13
+        if (!was_recording && next->autorecord == CA_AUTORECORD_ENABLED) {
+            ca_media_defer_autorecord(server->media);
+            record = false;
+        }
+#endif
     }
     // gain is handled as the palette is: set when the saved value changes
     const bool set_palette = next->thermal_palette != previous.thermal_palette && APCAM_HAVE_THERMAL_PALETTE;

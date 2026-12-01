@@ -491,6 +491,15 @@ void APC_Media::periodic(uint64_t now_ms)
     if (set_recording(true)==0) return;
     // Only startup readiness and temporary resource contention are retried.
     // Explicit start/stop calls clear this pending request in set_recording().
+#if APCAM_TARGET == APCAM_TARGET_C13
+    // An SD card or network export can arrive long after the camera is ready.
+    if (errno == ENODEV) {
+        _autorecord_pending = true;
+        _autorecord_next = now_ms + 5000;
+        _autorecord_deadline = 0;
+        return;
+    }
+#endif
     if (errno==ENODATA || errno==EAGAIN || errno==EBUSY || errno==ENODEV) _autorecord_pending=true;
     else ca_log("automatic recording could not start: %s",strerror(errno));
 }

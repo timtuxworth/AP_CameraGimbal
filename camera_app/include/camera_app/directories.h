@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef APCAM_TARGET
+#include "apcam/target.h"
+#endif
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -42,6 +45,16 @@ static inline int ca_mkdir_p_mounted(const char *path, mode_t mode)
 
     if (!length) { errno = EINVAL; return -1; }
     if (length >= sizeof(ancestor)) { errno = ENAMETOOLONG; return -1; }
+#if defined(APCAM_TARGET) && APCAM_TARGET == APCAM_TARGET_C13
+    // The selected media link can exist before the card or NFS export mounts.
+    // Also guard immediate children such as logs, whose parent already exists.
+    if (!strncmp(path, APCAM_MEDIA_ROOT "/", sizeof(APCAM_MEDIA_ROOT)) &&
+        (stat(APCAM_MEDIA_ROOT, &status) || stat(APCAM_MEDIA_ROOT "/..", &parent) ||
+         status.st_dev == parent.st_dev)) {
+        errno = ENODEV;
+        return -1;
+    }
+#endif
     memcpy(ancestor, path, length + 1U);
     char *slash = strrchr(ancestor, '/');
     if (!slash || slash == ancestor) return ca_mkdir_p(path, mode);
