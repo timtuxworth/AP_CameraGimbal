@@ -122,6 +122,12 @@ def run(binary):
                 before = attitude()
                 time.sleep(.4)
                 assert attitude() == before, 'gimbal still moving after takeover'
+                # Arming restarts a session that is paused but still in Survey mode.
+                owner()
+                armed[0] = True
+                state(lambda s: s['state'].startswith('radar sweeping'))
+                armed[0] = False
+                state(lambda s: s['mode'] == 0)
 
                 # Photo mode stops it too.
                 command(M.MAV_CMD_SET_CAMERA_MODE, [0, MODE_RADAR])

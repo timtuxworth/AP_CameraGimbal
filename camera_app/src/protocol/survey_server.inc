@@ -112,7 +112,8 @@ static void survey_clear_external(ca_mavlink_server *s)
 static void survey_arming(ca_mavlink_server *s, bool was_armed, bool armed)
 {
     if(!s->survey) return;
-    if(armed && !was_armed && s->settings.survey.autostart && s->camera_mode!=CAMERA_MODE_IMAGE_SURVEY) {
+    if(armed && !was_armed && s->settings.survey.autostart && !gimbal_session(s)) {
+        // A paused session (takeover, config change) leaves the mode on Survey, so test running, not the mode.
         const uint8_t result=set_camera_mode(s,CAMERA_MODE_IMAGE_SURVEY);
         s->survey_autostarted=result==MAV_RESULT_ACCEPTED;
         ca_log("survey autostart on arming: %s",s->survey_autostarted?"started":"refused");
