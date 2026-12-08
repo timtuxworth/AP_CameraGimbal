@@ -7,10 +7,13 @@
 #include "camera_app/mp4.h"
 #include "camera_app/rtsp.h"
 #include "camera_app/still.h"
+#include "camera_app/video_fov.h"
 #include "camera_app/video_metadata.h"
+#include "apcam/c13_zoom.h"
 #include "apcam/target.h"
 #include <atomic>
 #include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <dlfcn.h>
 #include <limits.h>
@@ -210,9 +213,23 @@ public:
     {
         return index < 2 ? streams[index].path.c_str() : nullptr;
     }
-    int set_zoom(float ratio) override { return ratio == 1 ? 0 : unsupported(); }
-    float zoom() const override { return 1; }
-    float hfov(bool thermal) const override { return thermal ? NAN : APCAM_LENS1_FOV_H; }
+    int set_zoom(float ratio) override
+    {
+        if (!std::isfinite(ratio) || ratio < 1 || ratio > APCAM_ZOOM_MAX) {
+            errno = EINVAL;
+            return -1;
+        }
+        // The RGB stream thread applies it between frames, so this never waits on a capture.
+        want_zoom_step = C13Zoom::from_ratio(ratio).step;
+        requested_zoom = ratio;
+        return 0;
+    }
+    float zoom() const override { return C13Zoom{zoom_step.load()}.ratio(); }
+    float lens_zoom_command(enum ca_media_lens lens) const override
+    {
+        return lens == CA_MEDIA_LENS_WIDE ? requested_zoom.load() : NAN;
+    }
+    float hfov(bool thermal) const override { return thermal ? NAN : ca_lens1_hfov(zoom()); }
     unsigned frame_rate(bool thermal) const override { return stream_fps(thermal); }
     int set_lens(enum ca_media_lens lens) override { return lens == CA_MEDIA_LENS_WIDE ? 0 : unsupported(); }
     enum ca_media_lens lens() const override { return CA_MEDIA_LENS_WIDE; }
@@ -273,10 +290,15 @@ private:
                 std::lock_guard<std::mutex> guard(s.mutex);
                 if (!s.pipeline) {
                     s.pipeline.reset(new C13Pipeline);
+                    if (!i) zoom_step = 0; // a new pipeline starts uncropped
                     if (!open_pipeline(i))
                         s.pipeline.reset();
                     else if (!i && recording_active && !start_rgb_recorder())
                         record_error = true;
+                }
+                if (s.pipeline && !i && !apply_zoom(*s.pipeline)) {
+                    ca_log("C13 zoom change failed; reopening");
+                    s.pipeline.reset();
                 }
                 if (s.pipeline && !s.pipeline->video(frame, pts, key, have, rotate_image.load())) {
                     ca_log("C13 stream %u capture failed; reopening", i);
@@ -314,6 +336,15 @@ private:
         }
     }
     // The caller holds streams[0].mutex.
+    bool apply_zoom(C13Pipeline &pipeline)
+    {
+        const uint32_t step = want_zoom_step;
+        if (step == zoom_step) return true;
+        if (!pipeline.set_zoom(step)) return false;
+        zoom_step = step;
+        return true;
+    }
+    // The caller holds streams[0].mutex.
     bool start_rgb_recorder()
     {
         if (!streams[0].pipeline) { errno = ENODATA; return false; }
@@ -328,7 +359,8 @@ private:
     // Runs on the pipeline's recorder thread.
     void write_rgb_record(const uint8_t *data, size_t size, uint64_t pts, bool key)
     {
-        const ca_optics optics = ca_optics_sample(CA_CAL_WIDE, hfov(false), 0);
+        // The recording is always the full frame, whatever the live zoom.
+        const ca_optics optics = ca_optics_sample(CA_CAL_WIDE, ca_lens1_hfov(1), 0);
         std::lock_guard<std::mutex> lock(record_mutex);
         auto &s = streams[0];
         if (key) s.wait_key = false;
@@ -371,6 +403,8 @@ private:
     unsigned widths[2]{0, APCAM_THERMAL_STREAM_WIDTH};
     unsigned heights[2]{0, APCAM_THERMAL_STREAM_HEIGHT};
     std::atomic<bool> rotate_image;
+    std::atomic<uint32_t> zoom_step{0}, want_zoom_step{0};
+    std::atomic<float> requested_zoom{1};
     struct Stream {
         std::unique_ptr<C13Pipeline> pipeline;
         std::thread worker;
