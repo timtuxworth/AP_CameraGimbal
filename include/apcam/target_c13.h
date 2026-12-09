@@ -19,7 +19,8 @@
 #define APCAM_VENDOR_PROTOCOL APCAM_PROTOCOL_NONE
 #define APCAM_HAVE_THERMAL 0 /* The shared SIYI radiometry API is unavailable. */
 #define APCAM_HAVE_THERMAL_VIDEO 1
-#define APCAM_HAVE_LIDAR 0 // no C13 lidar backend yet
+#define APCAM_HAVE_LIDAR 1
+#define APCAM_LIDAR_MAVLINK 0 // the range is logged and in the telemetry only
 #define APCAM_ZOOM_NATIVE_RATE 0
 #define APCAM_ZOOM_CONTROL_MAX APCAM_ZOOM_MAX
 #define APCAM_WEB_CONTROL_MAVLINK 1
