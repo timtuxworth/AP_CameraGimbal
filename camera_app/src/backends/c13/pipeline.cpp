@@ -235,6 +235,7 @@ public:
         streaming = true;
         started_s = monotonic_s();
         last_stats_s = started_s;
+        last_got_us = 0;
         ca_log("C13 RGB capture %ux%u, live stream %ux%u at %u fps on the RGA scaler", sw, sh, stream_w, stream_h, fps);
         return true;
     }
@@ -243,7 +244,9 @@ public:
     {
         have = false;
         unsigned idx;
+        const uint64_t waiting_us = now_us();
         if (!dequeue(idx, pts)) return false;
+        note_gap(waiting_us, pts);
         ++captured;
         if (rec_active && record_due(pts)) offer_record(idx, pts);
         if (stream_pacer.take(pts)) {
@@ -406,15 +409,49 @@ private:
     {
         VIDEO_FRAME_INFO_S in = frame_info(idx, pts), scaled{};
         const uint64_t started_us = now_us();
-        if (!sdk("VPSS_SendFrame", RK_MPI_VPSS_SendFrame(0, 0, &in, 1000)) ||
-            !sdk("VPSS_GetChnFrame", RK_MPI_VPSS_GetChnFrame(0, 0, &scaled, 1000))) return false;
+        const bool sent = sdk("VPSS_SendFrame", RK_MPI_VPSS_SendFrame(0, 0, &in, 1000));
+        const uint64_t sent_us = now_us();
+        phase_send_us = sent_us - started_us;
+        if (!sent || !sdk("VPSS_GetChnFrame", RK_MPI_VPSS_GetChnFrame(0, 0, &scaled, 1000))) {
+            phase_get_us = now_us() - sent_us;
+            return false;
+        }
         ++scaler_out;
         const uint64_t scaled_us = now_us();
+        phase_get_us = scaled_us - sent_us;
         scale_us += scaled_us - started_us;
         bool ok = stream_enc.encode(scaled, frame, key);
-        live_encode_us += now_us() - scaled_us;
+        phase_encode_us = now_us() - scaled_us;
+        live_encode_us += phase_encode_us;
         if (sdk("VPSS_ReleaseChnFrame", RK_MPI_VPSS_ReleaseChnFrame(0, 0, &scaled))) --scaler_out;
         return ok;
+    }
+
+    // A gap between captured frames far longer than a frame period is a stall: the recorder
+    // then has nothing to encode. Say where the time went, in the log and the flight .BIN,
+    // so a flight shows whether the camera driver or our own calls held the loop up.
+    void note_gap(uint64_t waiting_us, uint64_t pts)
+    {
+        const uint64_t got_us = now_us();
+        if (last_got_us) {
+            const uint64_t gap_us = got_us - last_got_us;
+            if (gap_us >= stall_log_us) {
+                const unsigned gap = unsigned(gap_us/1000), wait = unsigned((got_us - waiting_us)/1000),
+                    work = unsigned((waiting_us - last_got_us)/1000), frames = unsigned(pts > last_pts ? (pts - last_pts)/1000 : 0);
+                ca_log("C13 RGB capture stall %u ms: waiting for a frame %u ms, handling the previous one %u ms "
+                       "(scaler send %u, scaler get %u, live encode %u ms), camera timestamps %u ms apart",
+                       gap, wait, work, unsigned(phase_send_us/1000), unsigned(phase_get_us/1000),
+                       unsigned(phase_encode_us/1000), frames);
+                if (ca_binlog_active()) {
+                    char text[64];
+                    snprintf(text, sizeof text, "CAP stall %u ms wait %u snd %u get %u enc %u", gap, wait,
+                             unsigned(phase_send_us/1000), unsigned(phase_get_us/1000), unsigned(phase_encode_us/1000));
+                    ca_binlog_message(text);
+                }
+            }
+        }
+        last_got_us = got_us; last_pts = pts;
+        phase_send_us = phase_get_us = phase_encode_us = 0;
     }
 
     // The recorder frame rate can be capped below the capture rate; frames are chosen by time.
@@ -572,6 +609,8 @@ private:
     unsigned rec_fps{30};
     FramePacer rec_pacer;
     uint64_t scale_us{}, live_encode_us{};
+    uint64_t last_got_us{}, last_pts{}, phase_send_us{}, phase_get_us{}, phase_encode_us{};
+    static constexpr uint64_t stall_log_us = 200000;
     uint64_t started_s{}, last_stats_s{};
     bool baseline_set{};
     Resources baseline;
