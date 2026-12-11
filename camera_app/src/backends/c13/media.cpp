@@ -10,6 +10,7 @@
 #include "camera_app/video_fov.h"
 #include "camera_app/video_metadata.h"
 #include "apcam/c13_zoom.h"
+#include "camera_app/binlog.h"
 #include "apcam/target.h"
 #include <atomic>
 #include <cerrno>
@@ -340,7 +341,16 @@ private:
     {
         const uint32_t step = want_zoom_step;
         if (step == zoom_step) return true;
+        timespec before{}, after{};
+        clock_gettime(CLOCK_MONOTONIC, &before);
         if (!pipeline.set_zoom(step)) return false;
+        clock_gettime(CLOCK_MONOTONIC, &after);
+        const unsigned took_ms = unsigned((after.tv_sec - before.tv_sec)*1000 + (after.tv_nsec - before.tv_nsec)/1000000);
+        // In the flight .BIN too, so a stall in the recording can be matched to a zoom change.
+        char text[64];
+        snprintf(text, sizeof text, "ZOOM step %u (%.2fx) applied in %u ms", step, C13Zoom{step}.ratio(), took_ms);
+        ca_log("C13 %s", text);
+        if (ca_binlog_active()) ca_binlog_message(text);
         zoom_step = step;
         return true;
     }
