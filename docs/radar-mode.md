@@ -2,11 +2,11 @@
 
 The **radar** survey pattern sweeps the camera in yaw from one limit of its travel to the other and
 back, continuously, with the pitch held level with the airframe. It is available
-on every camera with a Mode menu: MT11, A8, ZR10, C13, the RPi/CADDX camera and the native ZT30.
+on every camera with a Mode menu: MT11, A8, ZR10, C11, C13, the RPi/CADDX camera and the native ZT30.
 The Z1 Mini has no Mode menu, and the ZT30 RAM build cannot command gimbal rates. Radar is a value
 of the `SURV_PATTERN` setting, so it is started like [Survey mode](survey-mode.md) and shares its
 gimbal ownership handling, but it needs none of survey's position, terrain or thermal camera
-(the C13 has no ground survey: only the radar pattern works there; other patterns are refused). It has been run on the MT11 simulator; the other targets are only built.
+(the C13 has no ground survey: only the radar pattern works there; other patterns are refused). It has been flown on the C13 and run on the MT11 simulator; the other targets are only built.
 
 ## Starting and stopping
 
@@ -34,7 +34,7 @@ Radar stops, and the gimbal stops moving, when:
 - the ownership grant times out, or `[survey]` settings are saved (including changing the pattern).
 
 It does not need position targeting, terrain or flight-controller telemetry, and
-takes no survey images; it only moves the gimbal. An `IMAGE_START_CAPTURE` from the autopilot is an ordinary single capture, so camera triggers still work.
+takes no survey images; it only moves the gimbal. An `IMAGE_START_CAPTURE` from the autopilot is an ordinary single capture, so camera triggers still work. The gimbal stops while a photo is taken, then the sweep resumes.
 
 ## Rate and limits
 

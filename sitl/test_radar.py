@@ -9,9 +9,11 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from test_mavlink_parameters import connect, port, receive, stop, survey_status_path, wait_ready
+from gimbal_sim import parse_mt11_private, parse_siyi
 from test_sitl import request as siyi_request
 from pymavlink import mavutil
 
@@ -20,14 +22,49 @@ ROOT = Path(__file__).resolve().parents[1]
 MODE_RADAR = 2  # Survey mode with the radar pattern
 
 
+class RateTap(threading.Thread):
+    """Relays the camera's gimbal link and keeps every yaw/pitch rate command sent on it."""
+
+    def __init__(self, listen, target):
+        super().__init__(daemon=True)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(('127.0.0.1', listen))
+        self.target = ('127.0.0.1', target)
+        self.rates = []
+
+    def run(self):
+        camera = None
+        while True:
+            try:
+                data, peer = self.sock.recvfrom(8192)
+            except ConnectionResetError:
+                continue
+            except OSError:
+                return
+            if peer == self.target:
+                if camera:
+                    self.sock.sendto(data, camera)
+                continue
+            camera = peer
+            try:
+                _, _, opcode, payload = parse_siyi(parse_mt11_private(data)[-1])
+                if opcode == 0x07:
+                    self.rates.append(struct.unpack('<2b', payload))
+            except ValueError:
+                pass
+            self.sock.sendto(data, self.target)
+
+
 def run(binary):
     with tempfile.TemporaryDirectory(prefix='radar-') as directory:
         root = Path(directory)
         cfg = root/'camera.ini'
         cfg.write_text('[mavlink]\nsystem_id=42\n[survey]\npattern=radar\nautostart=true\n')
-        gp, cp, sp, up = (port() for _ in range(4))
+        gp, cp, sp, up, tp = (port() for _ in range(5))
+        tap = RateTap(tp, gp)
+        tap.start()
         env = dict(os.environ, CAMERA_APP_BACKEND='mt11', CAMERA_APP_CONFIG=str(cfg),
-                   CAMERA_APP_UART=f'udp://127.0.0.1:{gp}', CAMERA_APP_PORT=str(sp),
+                   CAMERA_APP_UART=f'udp://127.0.0.1:{tp}', CAMERA_APP_PORT=str(sp),
                    CAMERA_APP_UNIGCS_PORT=str(up), CAMERA_APP_DISCOVERY_PORT=str(port()),
                    CAMERA_APP_MAVLINK_TCP_PORT=str(cp), CAMERA_APP_MAVLINK_UDP_PORT='0',
                    CAMERA_APP_RTSP_PORT=str(port()), CAMERA_APP_RAW_THERMAL_PORT=str(port()),
@@ -115,6 +152,13 @@ def run(binary):
                 assert max(abs(p) for p in pitches[len(pitches)//4:]) < 3, max(pitches, key=abs)
                 assert legs[1][2]-legs[1][1] > .8*span, legs
 
+                # A photo stops the gimbal before the capture can block, then the sweep resumes.
+                owner()
+                sent = len(tap.rates)
+                command(M.MAV_CMD_IMAGE_START_CAPTURE, [0, 0, 1])
+                assert (0, 0) in tap.rates[sent:], 'gimbal still turning during a photo'
+                state(lambda s: s['state'].startswith('radar sweeping') and tap.rates[-1][0] != 0)
+
                 # Another controller taking the gimbal stops the sweep.
                 owner(False)
                 state(lambda s: s['state'].startswith('survey paused: gimbal takeover'))
@@ -161,7 +205,7 @@ def run(binary):
                 before = attitude()
                 time.sleep(.4)
                 assert attitude() == before, 'gimbal still moving after disarm'
-                print(f'PASS radar sweeps left/right/left between the yaw limits ({min(yaws):.0f}..{max(yaws):.0f} deg) with level pitch, stops on takeover and mode change, autostarts on arming and stops on disarm')
+                print(f'PASS radar sweeps left/right/left between the yaw limits ({min(yaws):.0f}..{max(yaws):.0f} deg) with level pitch, stops for photos, on takeover, and mode change, autostarts on arming and stops on disarm')
             except BaseException:
                 log.flush()
                 log.seek(0)
