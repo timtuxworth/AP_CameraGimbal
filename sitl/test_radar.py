@@ -205,7 +205,14 @@ def run(binary):
                 before = attitude()
                 time.sleep(.4)
                 assert attitude() == before, 'gimbal still moving after disarm'
-                print(f'PASS radar sweeps left/right/left between the yaw limits ({min(yaws):.0f}..{max(yaws):.0f} deg) with level pitch, stops for photos, on takeover, and mode change, autostarts on arming and stops on disarm')
+
+                # Closing the app during a sweep stops the gimbal.
+                command(M.MAV_CMD_SET_CAMERA_MODE, [0, MODE_RADAR])
+                state(lambda s: s['state'].startswith('radar sweeping') and tap.rates[-1][0] != 0)
+                stop(processes[-1])
+                time.sleep(.2)
+                assert tap.rates[-1] == (0, 0), 'gimbal left turning when the app closed'
+                print(f'PASS radar sweeps left/right/left between the yaw limits ({min(yaws):.0f}..{max(yaws):.0f} deg) with level pitch, stops for photos, on takeover, mode change and app close, autostarts on arming and stops on disarm')
             except BaseException:
                 log.flush()
                 log.seek(0)

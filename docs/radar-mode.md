@@ -31,7 +31,8 @@ Radar stops, and the gimbal stops moving, when:
 - Photo or Video is selected, or *Stop survey* is pressed,
 - another controller takes the gimbal (*survey paused: gimbal takeover*),
 - manual control (web, SIYI or UniGCS), image tracking, or an ROI command takes over,
-- the ownership grant times out, or `[survey]` settings are saved (including changing the pattern).
+- the ownership grant times out, or `[survey]` settings are saved (including changing the pattern),
+- the camera app closes.
 
 It does not need position targeting, terrain or flight-controller telemetry, and
 takes no survey images; it only moves the gimbal. An `IMAGE_START_CAPTURE` from the autopilot is an ordinary single capture, so camera triggers still work. The gimbal stops while a photo is taken, then the sweep resumes.
