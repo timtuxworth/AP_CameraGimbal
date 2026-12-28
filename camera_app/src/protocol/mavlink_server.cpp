@@ -2694,7 +2694,7 @@ static bool live_config_parameter(size_t index)
     // Sensor mounting is applied at capture startup, so it needs a restart.
     if (strcmp(name, "MOUNT_ORIENT") == 0) return false;
     if (strcmp(name, "PHOTO_SCOPE") == 0) return true;
-    if (strcmp(name, "THERMAL_PALETTE") == 0) return APCAM_HAVE_THERMAL;
+    if (strcmp(name, "THERMAL_PALETTE") == 0) return APCAM_HAVE_THERMAL_PALETTE;
     if (strcmp(name, "THERMAL_GAIN") == 0) return APCAM_HAVE_THERMAL_GAIN;
     int camera_index = ca_camera_param_find(name);
     struct ca_camera_parameter p;
@@ -3077,8 +3077,9 @@ static bool camera_parameter_get(struct ca_mavlink_server *server,
     case CA_CAMERA_LENS: *value = (float)ca_media_lens(server->media); return true;
     case CA_CAMERA_SOURCE: *value = ca_media_thermal_main(server->media) ? 1 : 0; return true;
     case CA_CAMERA_PALETTE:
-        if (ca_media_get_thermal_palette(server->media, &thermal) < 0) return false;
-        *value = thermal;
+        /* Unread, it still occupies an advertised index: reply with the saved choice. */
+        *value = ca_media_get_thermal_palette(server->media, &thermal) < 0 ?
+            unsigned(server->settings.thermal_palette) : thermal;
         return true;
     case CA_CAMERA_GAIN:
         if (ca_media_get_thermal_gain(server->media, &thermal) < 0) return false;
@@ -3127,9 +3128,11 @@ static void update_binlog(struct ca_mavlink_server *server, bool allow_stop)
             double value;
             if (!ca_camera_param_info(i,&p) || p.operation==CA_CAMERA_CONFIG) continue;
             if (p.operation==CA_CAMERA_GAIN || p.operation==CA_CAMERA_PALETTE) {
-                uint8_t gain,palette;
-                if (!ca_media_cached_thermal_controls(server->media,&gain,&palette)) continue;
-                value=p.operation==CA_CAMERA_GAIN ? gain : palette;
+                uint8_t control;
+                const bool is_gain=p.operation==CA_CAMERA_GAIN;
+                if (!ca_media_cached_thermal_controls(server->media,is_gain ? &control : nullptr,
+                                                      is_gain ? nullptr : &control)) continue;
+                value=control;
             } else if (!camera_parameter_get(server,&p,&value)) continue;
             if (!server->log_snapshot_valid ||
                 (value != server->logged_camera[i] &&
