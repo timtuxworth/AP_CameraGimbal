@@ -1111,7 +1111,10 @@ static const char *replacement_defaults[] = {
 #if APCAM_HAVE_OPTICAL_FLOW
     "false", "10", "true",
 #endif
-    "both", "rows", APCAM_HAVE_THERMAL ? "thermal" : "wide", "same", "50", "50", "50", "0", "1", "100", "1200", "200", "100", "100", "3000", "500", "25", "5", "15", "0", "false",
+    "both", "rows", APCAM_HAVE_THERMAL ? "thermal" : "wide", "same", "50", "50", "50", "0", "1", "100", "1200", "200", "100", "100", "3000", "500", "25", "5", "15",
+#if APCAM_HAVE_PHOTO
+    "0", "false",
+#endif // APCAM_HAVE_PHOTO
 #if APCAM_HAVE_RAW_THERMAL
     "false", "32", "capped", "5", "0", "3000", "20", "false",
 #endif
