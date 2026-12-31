@@ -120,6 +120,10 @@ jobs:
         run: make -C web c13-sensors-test
       - name: Test the C13 thermal palette over MAVLink and in the log
         run: make -C camera_app c13-palette-test
+      - name: Test the C13 frame pacer and settings
+        run: |
+          make -C camera_app frame-pacer-test c13-settings-test
+          make -C web c13-parameters-test
       - name: Test configuration migration, IP addresses, routes and rollback
         run: |
           make -C camera_app timezone-test tests/test_config host
